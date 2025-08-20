@@ -1,0 +1,111 @@
+# Loki + S3 + Grafana + OAuth + SMTP
+loki:
+  enabled: true
+  persistence:
+    enabled: false
+  serviceAccount:
+    create: false
+    name: loki-sa
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::165304687371:role/loki-irsa-role
+  config:
+    schema_config:
+      configs:
+        - from: 2023-01-01
+          store: boltdb-shipper
+          object_store: s3
+          schema: v11
+          index:
+            prefix: index_
+            period: 24h
+    storage_config:
+      boltdb_shipper:
+        active_index_directory: /data/loki/index
+        cache_location: /data/loki/cache
+        shared_store: s3
+      aws:
+        bucketnames: loki-prod-logs-unique-id 
+        region: sa-east-1
+        s3forcepathstyle: true
+    chunk_store_config:
+      max_look_back_period: 24h
+    table_manager:
+      retention_deletes_enabled: true
+      retention_period: 168h
+  tolerations:
+    - operator: "Exists"
+
+prometheus:
+  enabled: true
+  service:
+    enabled: true
+  serviceMonitor:
+    selfMonitor: true
+  kubelet:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+      https: true
+      insecureSkipVerify: true
+      serverName: kubelet
+  server:
+    retention: 6h
+    persistentVolume:
+      enabled: true
+      size: 10Gi
+      storageClass: gp2
+  tolerations:
+    - operator: "Exists"
+
+alertmanager:
+  persistentVolume:
+    enabled: true
+    size: 10Gi
+    storageClass: gp2
+  tolerations:
+    - operator: "Exists"
+
+grafana:
+  enabled: true
+  persistence:
+    enabled: true
+    storageClassName: gp2
+    size: 10Gi
+  deploymentStrategy:
+    type: Recreate
+  tolerations:
+    - operator: "Exists"
+  env:
+    GF_SMTP_ENABLED: true
+    GF_SMTP_HOST: smtp.gmail.com:587
+    GF_SMTP_USER__FILE: /etc/secrets/smtp/user
+    GF_SMTP_PASSWORD__FILE: /etc/secrets/smtp/smtp-password
+    GF_SMTP_FROM_ADDRESS: renan.hermann@asap.codes
+    GF_SMTP_FROM_NAME: Grafana
+    GF_SMTP_SKIP_VERIFY: false
+    GF_SERVER_ROOT_URL: https://grafana.asap.codes
+    GF_AUTH_GOOGLE_ENABLED: true
+    GF_AUTH_GOOGLE_CLIENT_ID__FILE: /etc/secrets/google/client-id
+    GF_AUTH_GOOGLE_CLIENT_SECRET__FILE: /etc/secrets/google/client-secret
+    GF_AUTH_GOOGLE_ALLOWED_DOMAINS: asap.codes
+    GF_AUTH_GOOGLE_AUTO_LOGIN: true
+    GF_AUTH_GOOGLE_AUTH_COOKIE_NAME: grafana_session
+    GF_AUTH_GOOGLE_USE_PKCE: true
+    GF_AUTH_SIGNOUT_REDIRECT_URL: https://grafana.asap.codes/login
+  auth:
+    disableLoginForm: false
+    disableSignoutMenu: false
+    anonymous:
+      enabled: false
+  extraSecretMounts:
+    - name: grafana-smtp-secret
+      mountPath: /etc/secrets/smtp
+      secretName: grafana-smtp-secret
+      readOnly: true
+    - name: grafana-google-oauth-secret
+      mountPath: /etc/secrets/google
+      secretName: grafana-google-oauth-secret
+      readOnly: true
+  featureToggles:
+    enable:
+      - password_reset
